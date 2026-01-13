@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+content="
+default-src 'self';
+script-src 'self' https://cdn.tailwindcss.com https://unpkg.com;
+style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.tailwindcss.com;
+img-src 'self' data: blob: https://*.tile.openstreetmap.org;
+connect-src 'self' http://localhost:3001 https://*.tile.openstreetmap.org;
+font-src 'self' https://cdn.tailwindcss.com;
+">
+    <title>JanMitra - Report Civic Issues</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body class="bg-gray-50">
+    <nav class="bg-blue-600 text-white p-4 shadow-lg">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold">JanMitra</h1>
+            <div class="space-x-4">
+                <button onclick="showSection('report')" class="hover:underline">Report Issue</button>
+                <button onclick="showSection('myReports')" class="hover:underline">My Reports</button>
+                <button onclick="showSection('admin')" class="hover:underline">Admin</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mx-auto p-6">
+        <!-- Report Issue Section -->
+        <div id="reportSection" class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-2xl font-bold mb-4 text-gray-800">Report a Civic Issue</h2>
+            <form id="reportForm" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Your Name</label>
+                    <input type="text" id="userName" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Email</label>
+                    <input type="email" id="userEmail" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Phone</label>
+                    <input type="tel" id="userPhone" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Issue Description</label>
+                    <textarea id="issueDescription" rows="4" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500" required></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Upload Photo</label>
+                    <input type="file" id="issuePhoto" accept="image/*" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                </div>
+
+                <div class="flex items-center">
+                    <input type="checkbox" id="anonymousToggle" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                    <label for="anonymousToggle" class="ml-2 text-sm text-gray-700">Report Anonymously</label>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Location</label>
+                    <button type="button" onclick="getLocation()" class="bg-green-500 text-white px-4 py-2 rounded-md hover:bg-green-600 mb-2">
+                        Auto-Detect Location
+                    </button>
+                    <div id="map" class="h-64 rounded-md border border-gray-300"></div>
+                    <p id="locationText" class="text-sm text-gray-600 mt-2"></p>
+                </div>
+
+                <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-md hover:bg-blue-700 font-semibold">
+                    Submit Report
+                </button>
+            </form>
+        </div>
+
+        <!-- My Reports Section -->
+        <div id="myReportsSection" class="bg-white rounded-lg shadow-md p-6 mb-6 hidden">
+            <h2 class="text-2xl font-bold mb-4 text-gray-800">My Reports</h2>
+            <div id="userReportsList" class="space-y-4"></div>
+        </div>
+
+        <!-- Admin Section -->
+        <div id="adminSection" class="bg-white rounded-lg shadow-md p-6 hidden">
+            <h2 class="text-2xl font-bold mb-4 text-gray-800">Admin Dashboard</h2>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ID</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reporter</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Department</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adminTableBody" class="bg-white divide-y divide-gray-200"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let map, marker;
+        let currentLat = null, currentLng = null;
+        const API_BASE = 'http://localhost:3001/api';
+
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([20.5937, 78.9629], 5);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            map.on('click', function(e) {
+                if (marker) map.removeLayer(marker);
+                marker = L.marker([e.latlng.lat, e.latlng.lng], {draggable: true}).addTo(map);
+                currentLat = e.latlng.lat;
+                currentLng = e.latlng.lng;
+                updateLocationText();
+                
+                marker.on('dragend', function(e) {
+                    currentLat = e.target.getLatLng().lat;
+                    currentLng = e.target.getLatLng().lng;
+                    updateLocationText();
+                });
+            });
+        }
+
+        function getLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(position => {
+                    currentLat = position.coords.latitude;
+                    currentLng = position.coords.longitude;
+                    
+                    map.setView([currentLat, currentLng], 15);
+                    if (marker) map.removeLayer(marker);
+                    marker = L.marker([currentLat, currentLng], {draggable: true}).addTo(map);
+                    updateLocationText();
+                    
+                    marker.on('dragend', function(e) {
+                        currentLat = e.target.getLatLng().lat;
+                        currentLng = e.target.getLatLng().lng;
+                        updateLocationText();
+                    });
+                }, error => {
+                    alert('Unable to get location: ' + error.message);
+                });
+            } else {
+                alert('Geolocation is not supported by your browser');
+            }
+        }
+
+        function updateLocationText() {
+            document.getElementById('locationText').textContent = 
+                `Selected Location: ${currentLat.toFixed(6)}, ${currentLng.toFixed(6)}`;
+        }
+
+        // Form submission
+        document.getElementById('reportForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            if (!currentLat || !currentLng) {
+                alert('Please select a location on the map');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('name', document.getElementById('userName').value);
+            formData.append('email', document.getElementById('userEmail').value);
+            formData.append('phone', document.getElementById('userPhone').value);
+            formData.append('description', document.getElementById('issueDescription').value);
+            formData.append('latitude', currentLat);
+            formData.append('longitude', currentLng);
+            formData.append('isAnonymous', document.getElementById('anonymousToggle').checked);
+            
+            const photoFile = document.getElementById('issuePhoto').files[0];
+            if (photoFile) {
+                formData.append('photo', photoFile);
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/grievances`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    alert('Issue reported successfully! Department: ' + data.department);
+                    document.getElementById('reportForm').reset();
+                    if (marker) map.removeLayer(marker);
+                    currentLat = null;
+                    currentLng = null;
+                    document.getElementById('locationText').textContent = '';
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Failed to submit report: ' + error.message);
+            }
+        });
+
+        // Section navigation
+        function showSection(section) {
+            document.getElementById('reportSection').classList.add('hidden');
+            document.getElementById('myReportsSection').classList.add('hidden');
+            document.getElementById('adminSection').classList.add('hidden');
+
+            if (section === 'report') {
+                document.getElementById('reportSection').classList.remove('hidden');
+            } else if (section === 'myReports') {
+                document.getElementById('myReportsSection').classList.remove('hidden');
+                loadUserReports();
+            } else if (section === 'admin') {
+                document.getElementById('adminSection').classList.remove('hidden');
+                loadAdminReports();
+            }
+        }
+
+        async function loadUserReports() {
+            const email = prompt('Enter your email to view reports:');
+            if (!email) return;
+
+            try {
+                const response = await fetch(`${API_BASE}/grievances/user/${email}`);
+                const reports = await response.json();
+                
+                const container = document.getElementById('userReportsList');
+                container.innerHTML = reports.map(r => `
+                    <div class="border border-gray-200 rounded-lg p-4">
+                        <p class="font-semibold">Issue: ${r.description}</p>
+                        <p class="text-sm text-gray-600">Department: ${r.department}</p>
+                        <p class="text-sm">Status: <span class="font-semibold ${r.status === 'Resolved' ? 'text-green-600' : 'text-yellow-600'}">${r.status}</span></p>
+                        <p class="text-sm text-gray-500">Reported: ${new Date(r.created_at).toLocaleString()}</p>
+                    </div>
+                `).join('');
+            } catch (error) {
+                alert('Failed to load reports: ' + error.message);
+            }
+        }
+
+        async function loadAdminReports() {
+            try {
+                const response = await fetch(`${API_BASE}/grievances`);
+                const reports = await response.json();
+                
+                const tbody = document.getElementById('adminTableBody');
+                tbody.innerHTML = reports.map(r => `
+                    <tr>
+                        <td class="px-6 py-4 text-sm">${r.id}</td>
+                        <td class="px-6 py-4 text-sm">${r.is_anonymous ? 'Anonymous Resident' : r.user_name}</td>
+                        <td class="px-6 py-4 text-sm">${r.description.substring(0, 50)}...</td>
+                        <td class="px-6 py-4 text-sm">${r.department}</td>
+                        <td class="px-6 py-4 text-sm">
+                            <span class="px-2 py-1 rounded ${r.status === 'Resolved' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+                                ${r.status}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4 text-sm">
+                            <button onclick="updateStatus(${r.id}, '${r.status === 'Pending' ? 'Resolved' : 'Pending'}')" 
+                                class="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600">
+                                Mark as ${r.status === 'Pending' ? 'Resolved' : 'Pending'}
+                            </button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (error) {
+                alert('Failed to load admin reports: ' + error.message);
+            }
+        }
+
+        async function updateStatus(id, newStatus) {
+            try {
+                const response = await fetch(`${API_BASE}/grievances/${id}/status`, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({status: newStatus})
+                });
+
+                if (response.ok) {
+                    alert('Status updated successfully');
+                    loadAdminReports();
+                } else {
+                    alert('Failed to update status');
+                }
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+
+        // Initialize on load
+        window.onload = initMap;
+    </script>
+</body>
+</html>
